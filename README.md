@@ -1,0 +1,90 @@
+# pi-rex-agents
+
+Subagents for [Pi](https://pi.dev) in [Rex](https://www.superlogical.com/rex) tabs that talk both ways.
+
+- The parent starts subagents, sends them **steers** and **follow-ups**, and **reads and edits their queues** before they get the messages.
+- A subagent **asks its parent** questions. Each of its turn ends goes to the parent as a question or as done.
+- Each subagent is a real, interactive Pi in a background Rex tab. You can watch it, type in it, and edit its queue yourself.
+- Messages show in [pi-queue-steer](https://github.com/alivault/pi-queue-steer)'s steer and follow-up boxes, with the sender: `parent › Use the v2 API`.
+
+It takes ideas from [pi-rex-subagents](https://github.com/mattpjohnston/pi-rex-subagents) (subagents as Pi in Rex tabs, files as the channel) and from Smith (the parent's follow-up queue, question and done reports, and editing a subagent's queue).
+
+## Requirements
+
+- Pi 1.7 or later, started in a Rex terminal (`REX_SESSION` set).
+- pi-queue-steer with its event API (branch `agent-api`). Without it, messages go straight to Pi, and the queue tools can change only messages that wait in the inbox.
+- `git`, for `worktree: true`.
+
+## Install
+
+```bash
+pi install git:github.com/alivault/pi-rex-agents
+```
+
+Or try a checkout: `pi -e ./src/index.ts`.
+
+## Tools
+
+The parent gets four tools. A subagent gets only `ask_parent`, so subagents do not start subagents.
+
+| Tool | What it does |
+|---|---|
+| `subagent` | Start a subagent in a background tab. `task`, `label`, `cwd`, `worktree`, `access` (`write`, `inspect`, `read`), `model`, `thinking`, `askUser`, `wait`. |
+| `subagent_send` | Send a `followUp` (default) or a `steer` to a subagent. An idle subagent starts at once. A closed subagent opens its session again in a new tab. `wait: true` returns its next report. |
+| `subagent_queue` | `list` the subagent's queue (the user's rows, the parent's, and messages not yet delivered), or `remove`, `edit`, or `move` one item. |
+| `subagent_control` | `list` subagents, `wait` for the next report, `interrupt` a turn (Escape), or `close` a subagent. Close removes a clean worktree. |
+| `ask_parent` | Only in a subagent: ask the parent, then end the turn. The answer comes as `[from parent] …`. |
+
+`/agents` lists the subagents. `/agents go <name>` shows a subagent's tab.
+
+## How messages flow
+
+```
+parent Pi                                   subagent Pi (Rex tab)
+  subagent_send ──► agents/<child>/inbox/ ──► pi-queue-steer box ──► Pi
+  subagent_queue ─► queue command ──────────► pi-queue-steer API ──► result file
+  follow-up box ◄── agents/<parent>/inbox/ ◄── question or done at each turn end
+```
+
+1. A sender writes a message file to the receiver's inbox, `~/.pi/agent/rex-agents/agents/<id>/inbox/`.
+2. The receiver's Pi watches its inbox. It queues each message in pi-queue-steer with the sender's name. The file stays until pi-queue-steer reports it as delivered, so a reload or crash does not lose it. Delivered message IDs go into the session, so nothing arrives twice.
+3. Messages from subagents never steer the parent. They are follow-ups, in order with the user's own.
+4. A subagent's report holds its last answer to each prompt of the run, and a worktree summary.
+5. `wait` (on `subagent`, `subagent_send`, and `subagent_control`) takes the next report of that subagent and removes it from the follow-up queue, so the parent does not see it twice.
+6. The subagent writes a copy of its queue to `queue.json`; `subagent_queue list` reads it. A change goes to the subagent as a command, and pi-queue-steer applies it with a note such as `edited by parent`.
+
+## Rules
+
+- **The user goes first.** A queue change fails while the user edits that queue in the subagent's tab.
+- A message that Pi already took cannot change.
+- `access: inspect` removes `edit` and `write`; `access: read` allows only `read`, `grep`, `find`, `ls`, and `ask_parent`, without MCP. These are tool limits, not a sandbox.
+- A subagent cannot ask the user unless the parent sets `askUser: true`.
+- The parent's inbox is its Pi session ID. After `/new`, reports from older subagents wait for that session.
+
+## Configuration
+
+| Variable | Use |
+|---|---|
+| `PI_REX_AGENTS_DIR` | State folder. Default: `~/.pi/agent/rex-agents`. |
+| `PI_REX_AGENTS_PI` | The `pi` command for subagents. |
+| `PI_REX_AGENTS_PI_ARGS` | More Pi arguments for each subagent, as a JSON array. |
+| `PI_REX_AGENTS_DEBUG` | Print debug lines. |
+
+## Development
+
+```bash
+npm install
+npm test
+npm run typecheck
+```
+
+To test with checkouts of both extensions, without the installed ones:
+
+```bash
+PI_REX_AGENTS_PI_ARGS='["--no-extensions","-e","/path/to/pi-queue-steer/index.ts"]' \
+pi --no-extensions -e /path/to/pi-queue-steer/index.ts -e ./src/index.ts
+```
+
+## Licence
+
+MIT.
