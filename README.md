@@ -25,11 +25,11 @@ Or try a checkout: `pi -e ./src/index.ts`.
 
 ## Tools
 
-The parent gets four tools to manage subagents. A subagent gets `ask_parent` instead, so subagents do not start subagents. Both get the two search tools.
+The parent gets four tools to manage subagents. A subagent gets `ask_parent`, and the four parent tools only when its parent sets `allowSubagents: true`. Everyone gets the two search tools.
 
 | Tool | What it does |
 |---|---|
-| `subagent` | Start a subagent in a background tab. `task`, `label`, `cwd`, `worktree`, `access` (`write`, `inspect`, `read`), `model`, `thinking`, `askUser`, `denyCommands`, `wait`. |
+| `subagent` | Start a subagent in a background tab. `task`, `label`, `cwd`, `worktree`, `access` (`write`, `inspect`, `read`), `model`, `thinking`, `askUser`, `denyCommands`, `allowSubagents`, `wait`. |
 | `subagent_send` | Send a `followUp` (default) or a `steer` to a subagent. An idle subagent starts at once. A closed subagent opens its session again in a new tab. `wait: true` returns its next report. |
 | `subagent_queue` | `list` the subagent's queue (the user's rows, the parent's, and messages not yet delivered), or `remove`, `edit`, or `move` one item. |
 | `subagent_control` | `list` subagents, `wait` for the next report, `interrupt` a turn (Escape), or `close` a subagent. Close removes a clean worktree. |
@@ -72,6 +72,7 @@ parent Pi                                   subagent Pi (Rex tab)
 - `access: inspect` removes `edit` and `write`; `access: read` allows only `read`, `grep`, `find`, `ls`, and `ask_parent`, without MCP. These are tool limits, not a sandbox.
 - A subagent's bash refuses `git push` to main or master, `sudo`, and the parent's `denyCommands` (such as `npm publish`). It also checks `bash -c`, chains such as `a && b`, and bash calls from codemode. This guard is ported from Smith. It stops mistakes, not a determined script.
 - A subagent cannot ask the user unless the parent sets `askUser: true`.
+- **Nesting (as in Smith):** with `allowSubagents: true`, a subagent can start its own subagents, up to 3 levels deep. Their reports and questions go to it, not to the top parent. A subagent never gives its subagents more than it has: the lower access level, its denied commands plus the new ones, and `ask_user` only when it has it. One parent may run 6 subagents at once. `close` also closes the subagents below, deepest first.
 - In Rex, the parent's inbox belongs to its terminal block, not its Pi session. After `/new` in that tab, its subagents still report there. When you `/resume` a conversation in another tab, the subagents it started, and their waiting reports, move to that tab. Outside Rex, the inbox is the session ID.
 
 ## Configuration
@@ -81,6 +82,9 @@ parent Pi                                   subagent Pi (Rex tab)
 | `PI_REX_AGENTS_DIR` | State folder. Default: `~/.pi/agent/rex-agents`. |
 | `PI_REX_AGENTS_PI` | The `pi` command for subagents. |
 | `PI_REX_AGENTS_PI_ARGS` | More Pi arguments for each subagent, as a JSON array. |
+| `PI_REX_AGENTS_MAX_DEPTH` | How deep subagents may nest. Default 3. |
+| `PI_REX_AGENTS_MAX_RUNNING` | Running subagents per parent. Default 6. |
+| `PI_REX_AGENTS_SEARCH` | `0` turns off the search index. |
 | `PI_REX_AGENTS_DEBUG` | Print debug lines. |
 
 ## Development

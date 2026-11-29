@@ -50,7 +50,13 @@ export function questionText(text: string): string {
 	return text.replace(/^(?:[*_#>\s]*)question\b[*_:\s]*/i, "").trim() || text.trim();
 }
 
-export function subagentPrompt(input: { label: string; askUser: boolean; worktree?: string; limits?: string }): string {
+export function subagentPrompt(input: {
+	label: string;
+	askUser: boolean;
+	worktree?: string;
+	limits?: string;
+	spawn?: { depth: number; maxDepth: number };
+}): string {
 	const lines = [
 		"<subagent>",
 		`You are the subagent "${input.label}". A parent agent gave you your task.`,
@@ -62,6 +68,11 @@ export function subagentPrompt(input: { label: string; askUser: boolean; worktre
 			: "- Do not ask the user. Ask the parent instead.",
 	];
 	if (input.worktree) lines.push(`- You work in your own git worktree: ${input.worktree}. Commit your work there.`);
+	if (input.spawn) {
+		lines.push(
+			`- You may start subagents of your own with the subagent tool (you are at depth ${input.spawn.depth} of ${input.spawn.maxDepth}). Their reports come to you, not to your parent. They get no more access than you have. Close them when their work is done.`,
+		);
+	}
 	if (input.limits) lines.push(`- ${input.limits} Do not try to get around this; ask the parent when you need it.`);
 	lines.push("</subagent>");
 	return lines.join("\n");

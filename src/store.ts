@@ -47,6 +47,10 @@ export interface AgentRecord {
 	askUser: boolean;
 	/** Commands that its bash refuses, beside git push to main and sudo, such as `npm publish`. */
 	denyCommands?: string[];
+	/** 1 for a subagent of a user's Pi, 2 for its subagent, and so on. */
+	depth?: number;
+	/** It may start subagents of its own. */
+	canSpawn?: boolean;
 	model?: string;
 	thinking?: string;
 	worktree?: WorktreeInfo;
@@ -275,6 +279,54 @@ export async function adoptChildren(sessionId: string, parentId: string): Promis
 		adopted.push(updated);
 	}
 	return adopted;
+}
+
+/** How deep subagents may nest, as in Smith. */
+export function maxDepth(): number {
+	const value = Number(process.env.PI_REX_AGENTS_MAX_DEPTH);
+	return Number.isInteger(value) && value >= 1 ? value : 3;
+}
+
+/** How many subagents of one parent may run at once, as in Smith. */
+export function maxRunning(): number {
+	const value = Number(process.env.PI_REX_AGENTS_MAX_RUNNING);
+	return Number.isInteger(value) && value >= 1 ? value : 6;
+}
+
+const ACCESS_ORDER: Access[] = ["read", "inspect", "write"];
+
+/** The limits of a new subagent: never more than its parent has. */
+export function childLimits(
+	parent: Pick<AgentRecord, "access" | "askUser" | "denyCommands" | "depth" | "canSpawn"> | undefined,
+	request: { access?: Access; askUser?: boolean; denyCommands?: string[]; allowSubagents?: boolean },
+): { depth: number; access: Access; askUser: boolean; denyCommands: string[]; canSpawn: boolean } {
+	const depth = (parent?.depth ?? 0) + 1;
+	if (parent && !parent.canSpawn) throw new Error("This subagent may not start subagents.");
+	if (depth > maxDepth()) throw new Error(`Subagents may nest only ${maxDepth()} levels deep.`);
+	const wanted = request.access ?? parent?.access ?? "write";
+	const ceiling = parent?.access ?? "write";
+	const access = ACCESS_ORDER[Math.min(ACCESS_ORDER.indexOf(wanted), ACCESS_ORDER.indexOf(ceiling))]!;
+	return {
+		depth,
+		access,
+		askUser: (request.askUser ?? false) && (parent ? parent.askUser : true),
+		denyCommands: [...new Set([...(parent?.denyCommands ?? []), ...(request.denyCommands ?? [])])],
+		canSpawn: (request.allowSubagents ?? false) && depth < maxDepth(),
+	};
+}
+
+/** All agents below `agentId`, deepest first. */
+export async function descendantsOf(agentId: string): Promise<AgentRecord[]> {
+	const all = await listRecords();
+	const out: AgentRecord[] = [];
+	const visit = (id: string) => {
+		for (const record of all.filter((candidate) => candidate.parentId === id)) {
+			visit(record.id);
+			out.push(record);
+		}
+	};
+	visit(agentId);
+	return out;
 }
 
 export function pidAlive(pid: number | null): boolean {

@@ -18,11 +18,16 @@ export function extraPiArgs(): string[] {
 	return parsed as string[];
 }
 
-export function accessArgs(record: Pick<AgentRecord, "access" | "askUser">): string[] {
+export const PARENT_TOOLS = ["subagent", "subagent_send", "subagent_queue", "subagent_control"];
+
+export function accessArgs(record: Pick<AgentRecord, "access" | "askUser" | "canSpawn">): string[] {
 	const excluded = record.askUser ? [] : ["ask_user"];
+	if (!record.canSpawn) excluded.push(...PARENT_TOOLS);
 	if (record.access === "read") {
-		// Built-in read tools only, plus ask_parent. No MCP.
-		return ["--tools", "read,grep,find,ls,ask_parent,agent_search,agent_read", "--no-mcp"];
+		// Built-in read tools only, plus ask_parent and search. No MCP.
+		const tools = ["read", "grep", "find", "ls", "ask_parent", "agent_search", "agent_read"];
+		if (record.canSpawn) tools.push(...PARENT_TOOLS);
+		return ["--tools", tools.join(","), "--no-mcp"];
 	}
 	if (record.access === "inspect") excluded.push("edit", "write");
 	return excluded.length > 0 ? ["--exclude-tools", excluded.join(",")] : [];

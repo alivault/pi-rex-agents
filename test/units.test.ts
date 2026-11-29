@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { accessArgs, buildChildArgv } from "../src/launch.ts";
 import { classifyTurnEnd, deliveredText, lastAnswer, laneFor, questionText, runReport } from "../src/messages.ts";
-import { adoptChildren, findChild, isRunning, listInbox, newId, parentAgentId, readRecord, sendToInbox, writeRecord, type AgentRecord } from "../src/store.ts";
+import { adoptChildren, childLimits, descendantsOf, findChild, isRunning, listInbox, newId, parentAgentId, readRecord, sendToInbox, writeRecord, type AgentRecord } from "../src/store.ts";
 
 beforeEach(async () => {
 	process.env.PI_REX_AGENTS_DIR = await mkdtemp(join(tmpdir(), "rex-agents-"));
@@ -45,11 +45,17 @@ test("only steers steer", () => {
 	assert.match(deliveredText({ kind: "question", text: "Which?", fromLabel: "auth" }), /subagent_send to "auth"/);
 });
 
-test("access maps to Pi tool flags", () => {
-	assert.deepEqual(accessArgs({ access: "write", askUser: false }), ["--exclude-tools", "ask_user"]);
-	assert.deepEqual(accessArgs({ access: "write", askUser: true }), []);
-	assert.deepEqual(accessArgs({ access: "inspect", askUser: false }), ["--exclude-tools", "ask_user,edit,write"]);
+test("access maps to Pi tool flags, and only some subagents get the parent tools", () => {
+	const parentTools = "subagent,subagent_send,subagent_queue,subagent_control";
+	assert.deepEqual(accessArgs({ access: "write", askUser: false }), ["--exclude-tools", `ask_user,${parentTools}`]);
+	assert.deepEqual(accessArgs({ access: "write", askUser: true, canSpawn: true }), []);
+	assert.deepEqual(accessArgs({ access: "inspect", askUser: false }), ["--exclude-tools", `ask_user,${parentTools},edit,write`]);
 	assert.deepEqual(accessArgs({ access: "read", askUser: false }), ["--tools", "read,grep,find,ls,ask_parent,agent_search,agent_read", "--no-mcp"]);
+	assert.deepEqual(accessArgs({ access: "read", askUser: false, canSpawn: true }), [
+		"--tools",
+		`read,grep,find,ls,ask_parent,agent_search,agent_read,${parentTools}`,
+		"--no-mcp",
+	]);
 });
 
 test("the child command line names the agent and passes the task", async () => {
@@ -118,4 +124,35 @@ test("resuming a conversation in another block adopts its children and their rep
 	assert.deepEqual((await listInbox("block-new")).map((m) => [m.id, m.to]), [[report.id, "block-new"]]);
 	assert.deepEqual((await listInbox("block-old")).map((m) => m.id), [unrelated.id]);
 	assert.deepEqual(await adoptChildren("conv-a", "block-new"), []);
+});
+
+test("a subagent never gives its subagents more than it has", () => {
+	delete process.env.PI_REX_AGENTS_MAX_DEPTH;
+	const top = childLimits(undefined, { allowSubagents: true, askUser: true, denyCommands: ["npm publish"] });
+	assert.deepEqual(top, { depth: 1, access: "write", askUser: true, denyCommands: ["npm publish"], canSpawn: true });
+
+	const reader = { access: "inspect" as const, askUser: false, denyCommands: ["npm publish"], depth: 2, canSpawn: true };
+	const grand = childLimits(reader, { access: "write", askUser: true, denyCommands: ["rm"], allowSubagents: true });
+	assert.equal(grand.access, "inspect", "no more access than the parent");
+	assert.equal(grand.askUser, false);
+	assert.deepEqual(grand.denyCommands, ["npm publish", "rm"]);
+	assert.equal(grand.depth, 3);
+	assert.equal(grand.canSpawn, false, "depth 3 is the last level");
+	assert.equal(childLimits(reader, { access: "read" }).access, "read");
+
+	assert.throws(() => childLimits({ ...reader, canSpawn: false }, {}), /may not start/);
+	assert.throws(() => childLimits({ ...reader, depth: 3 }, {}), /3 levels/);
+	process.env.PI_REX_AGENTS_MAX_DEPTH = "1";
+	assert.equal(childLimits(undefined, { allowSubagents: true }).canSpawn, false);
+	delete process.env.PI_REX_AGENTS_MAX_DEPTH;
+});
+
+test("descendants come deepest first", async () => {
+	const a = record({ label: "a", parentId: "top" });
+	const b = record({ label: "b", parentId: a.id });
+	const c = record({ label: "c", parentId: b.id });
+	const other = record({ label: "x", parentId: "elsewhere" });
+	for (const r of [a, b, c, other]) await writeRecord(r);
+	assert.deepEqual((await descendantsOf("top")).map((r) => r.label), ["c", "b", "a"]);
+	assert.deepEqual((await descendantsOf(a.id)).map((r) => r.label), ["c", "b"]);
 });

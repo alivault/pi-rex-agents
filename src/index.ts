@@ -28,7 +28,11 @@ import { closeBlock, focusBlock, interrupt, openTab, run, screenTail } from "./r
 import {
 	adoptChildren,
 	agentPaths,
+	childLimits,
 	childrenOf,
+	descendantsOf,
+	maxDepth,
+	maxRunning,
 	ensureAgentDirs,
 	findChild,
 	isRunning,
@@ -85,7 +89,8 @@ function describe(record: AgentRecord): string {
 	const state = !running ? "closed" : record.status === "starting" ? "starting" : record.status;
 	const report = record.lastReport ? `, last report: ${record.lastReport}` : "";
 	const worktree = record.worktree ? `, worktree ${record.worktree.path}` : "";
-	return `${record.label} (${record.id}): ${state}, access ${record.access}${report}${worktree}`;
+	const nesting = record.canSpawn ? `, may start subagents (depth ${record.depth ?? 1})` : "";
+	return `${record.label} (${record.id}): ${state}, access ${record.access}${nesting}${report}${worktree}`;
 }
 
 export default function piRexAgents(pi: ExtensionAPI): void {
@@ -136,7 +141,7 @@ export default function piRexAgents(pi: ExtensionAPI): void {
 	});
 
 	const refreshStatus = async () => {
-		if (!ctx || child || !selfId) return;
+		if (!ctx || (child && !child.canSpawn) || !selfId) return;
 		const children = await childrenOf(selfId);
 		const running = children.filter(isRunning);
 		if (children.length === 0) {
@@ -276,6 +281,7 @@ export default function piRexAgents(pi: ExtensionAPI): void {
 				askUser: child.askUser,
 				...(child.worktree ? { worktree: child.worktree.path } : {}),
 				limits: guardSummary(child.denyCommands),
+				...(child.canSpawn ? { spawn: { depth: child.depth ?? 1, maxDepth: maxDepth() } } : {}),
 			})}`,
 		};
 	});
@@ -347,7 +353,7 @@ export default function piRexAgents(pi: ExtensionAPI): void {
 	// Parent side
 
 	const requireParent = () => {
-		if (child) throw new Error("A subagent cannot use this tool.");
+		if (child && !child.canSpawn) throw new Error("This subagent may not start or manage subagents.");
 		if (!selfId || !ctx) throw new Error("The session did not start yet.");
 		return { parentId: selfId, context: ctx };
 	};
@@ -443,6 +449,11 @@ export default function piRexAgents(pi: ExtensionAPI): void {
 					description: "Commands its bash refuses, such as npm publish. git push to main and sudo are always refused.",
 				}),
 			),
+			allowSubagents: Type.Optional(
+				Type.Boolean({
+					description: `Let it start subagents of its own, up to ${maxDepth()} levels deep. Default: false.`,
+				}),
+			),
 			wait: Type.Optional(Type.Boolean()),
 			timeoutSeconds: Type.Optional(Type.Number()),
 		}),
@@ -451,6 +462,12 @@ export default function piRexAgents(pi: ExtensionAPI): void {
 			const sessionId = process.env.REX_SESSION;
 			if (!sessionId) throw new Error("Start Pi in a Rex terminal to use subagents.");
 			if (!params.task.trim()) throw new Error("The task is empty.");
+			// A subagent never gives its subagents more than it has.
+			const limits = childLimits(child ? ((await readRecord(child.id)) ?? child) : undefined, params);
+			const running = (await childrenOf(parentId)).filter(isRunning).length;
+			if (running >= maxRunning()) {
+				throw new Error(`You already have ${running} running subagents. Wait for one, or close one.`);
+			}
 
 			const id = newId();
 			const taken = new Set((await childrenOf(parentId)).map((record) => record.label));
@@ -465,9 +482,11 @@ export default function piRexAgents(pi: ExtensionAPI): void {
 				parentId,
 				parentSessionId: context.sessionManager.getSessionId(),
 				cwd,
-				access: params.access ?? "write",
-				askUser: params.askUser ?? false,
-				...(params.denyCommands?.length ? { denyCommands: params.denyCommands } : {}),
+				access: limits.access,
+				askUser: limits.askUser,
+				...(limits.denyCommands.length ? { denyCommands: limits.denyCommands } : {}),
+				depth: limits.depth,
+				canSpawn: limits.canSpawn,
 				...(params.model ? { model: params.model } : context.model ? { model: `${context.model.provider}/${context.model.id}` } : {}),
 				thinking: params.thinking ?? pi.getThinkingLevel(),
 				rex: null,
@@ -646,20 +665,26 @@ export default function piRexAgents(pi: ExtensionAPI): void {
 				return text(`Sent Escape to ${record.label}. It stops its turn and reports to you.`);
 			}
 			const tail = await screenTail(record.rex, 5);
-			await closeBlock(record.rex).catch(() => undefined);
-			await updateRecord(record.id, (current) => {
-				current.status = "exited";
-				current.pid = null;
-			});
-			let worktreeNote = "";
-			if (record.worktree) {
-				const removed = await removeWorktreeIfClean(record.worktree);
-				worktreeNote = removed.removed
-					? " Its worktree was clean and is removed."
-					: ` Its worktree stays at ${record.worktree.path}: ${removed.reason}.`;
+			// Close its own subagents first, deepest first.
+			const notes: string[] = [];
+			for (const target of [...(await descendantsOf(record.id)), record]) {
+				if (target.rex && isRunning(target)) await closeBlock(target.rex).catch(() => undefined);
+				await updateRecord(target.id, (current) => {
+					current.status = "exited";
+					current.pid = null;
+				});
+				if (target.id !== record.id) notes.push(`Closed its subagent ${target.label}.`);
+				if (target.worktree) {
+					const removed = await removeWorktreeIfClean(target.worktree);
+					notes.push(
+						removed.removed
+							? `The worktree of ${target.label} was clean and is removed.`
+							: `The worktree of ${target.label} stays at ${target.worktree.path}: ${removed.reason}.`,
+					);
+				}
 			}
 			await refreshStatus();
-			return text(`Closed ${record.label}.${worktreeNote}${tail ? `\nLast lines:\n${tail}` : ""}`);
+			return text(`Closed ${record.label}.${notes.length ? ` ${notes.join(" ")}` : ""}${tail ? `\nLast lines:\n${tail}` : ""}`);
 		},
 	});
 
