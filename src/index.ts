@@ -18,6 +18,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isToolCallEventType, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { bashGuard, guardSummary } from "./guard.ts";
+import { registerSearch } from "./search-tools.ts";
 import { Type } from "typebox";
 import { buildChildArgv, ENV_AGENT_ID } from "./launch.ts";
 import { classifyTurnEnd, clip, lastAnswer, questionText, runReport, subagentPrompt } from "./messages.ts";
@@ -662,11 +663,17 @@ export default function piRexAgents(pi: ExtensionAPI): void {
 		},
 	});
 
+	const search = registerSearch(pi);
+
 	pi.registerCommand("agents", {
-		description: "List subagents, or /agents go <name> to show one",
+		description: "List subagents, /agents go <name> to show one, /agents search <words> to search all sessions",
 		handler: async (args, context) => {
 			if (!selfId) return;
 			const [action, ...rest] = args.trim().split(/\s+/);
+			if (action === "search") {
+				await search.command(rest.join(" "), context);
+				return;
+			}
 			if (action === "go" && rest.length > 0) {
 				const record = await findChild(selfId, rest.join(" "));
 				if (!record?.rex || !isRunning(record)) {

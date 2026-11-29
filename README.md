@@ -25,7 +25,7 @@ Or try a checkout: `pi -e ./src/index.ts`.
 
 ## Tools
 
-The parent gets four tools. A subagent gets only `ask_parent`, so subagents do not start subagents.
+The parent gets four tools to manage subagents. A subagent gets `ask_parent` instead, so subagents do not start subagents. Both get the two search tools.
 
 | Tool | What it does |
 |---|---|
@@ -34,8 +34,20 @@ The parent gets four tools. A subagent gets only `ask_parent`, so subagents do n
 | `subagent_queue` | `list` the subagent's queue (the user's rows, the parent's, and messages not yet delivered), or `remove`, `edit`, or `move` one item. |
 | `subagent_control` | `list` subagents, `wait` for the next report, `interrupt` a turn (Escape), or `close` a subagent. Close removes a clean worktree. |
 | `ask_parent` | Only in a subagent: ask the parent, then end the turn. The answer comes as `[from parent] …`. |
+| `agent_search` | Search the messages of all Pi sessions on this machine: yours, other agents', subagents', also old ones. Filter by `agent`, `cwd`, `sinceDays`, or `kinds`. |
+| `agent_read` | Read the messages around a hit (`session`, `entry`, `before`, `after`). |
 
-`/agents` lists the subagents. `/agents go <name>` shows a subagent's tab.
+`/agents` lists the subagents. `/agents go <name>` shows a subagent's tab. `/agents search <words>` searches all sessions.
+
+## Search across agents
+
+A full-text index (SQLite FTS5, like Smith's) of all Pi sessions in `~/.pi/agent/sessions` and of the subagents' sessions. It holds user messages, assistant text with tool calls in short, compaction summaries, and the first 1,000 characters of each tool result; not thinking or images.
+
+- The index is `~/.pi/agent/rex-agents/search.sqlite`. Delete it at any time; it builds again.
+- Pi only adds lines to a session, so the index reads only new lines. One Pi at a time writes it (`search.lock`), in steps of 25 ms in the background. Every Pi can search it.
+- A search needs every word, the last one as a prefix, with stemming (`reconnect` finds `reconnecting`). When no message has all the words, it shows messages with some of them.
+- Measured on this Mac: 634 sessions, 2.66 GB, full build in 11 s, index 102 MB, searches in 2 to 14 ms.
+- Set `PI_REX_AGENTS_SEARCH=0` to turn it off.
 
 ## How messages flow
 

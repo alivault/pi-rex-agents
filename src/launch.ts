@@ -22,7 +22,7 @@ export function accessArgs(record: Pick<AgentRecord, "access" | "askUser">): str
 	const excluded = record.askUser ? [] : ["ask_user"];
 	if (record.access === "read") {
 		// Built-in read tools only, plus ask_parent. No MCP.
-		return ["--tools", "read,grep,find,ls,ask_parent", "--no-mcp"];
+		return ["--tools", "read,grep,find,ls,ask_parent,agent_search,agent_read", "--no-mcp"];
 	}
 	if (record.access === "inspect") excluded.push("edit", "write");
 	return excluded.length > 0 ? ["--exclude-tools", excluded.join(",")] : [];

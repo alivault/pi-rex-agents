@@ -49,7 +49,7 @@ test("access maps to Pi tool flags", () => {
 	assert.deepEqual(accessArgs({ access: "write", askUser: false }), ["--exclude-tools", "ask_user"]);
 	assert.deepEqual(accessArgs({ access: "write", askUser: true }), []);
 	assert.deepEqual(accessArgs({ access: "inspect", askUser: false }), ["--exclude-tools", "ask_user,edit,write"]);
-	assert.deepEqual(accessArgs({ access: "read", askUser: false }), ["--tools", "read,grep,find,ls,ask_parent", "--no-mcp"]);
+	assert.deepEqual(accessArgs({ access: "read", askUser: false }), ["--tools", "read,grep,find,ls,ask_parent,agent_search,agent_read", "--no-mcp"]);
 });
 
 test("the child command line names the agent and passes the task", async () => {
