@@ -45,6 +45,8 @@ export interface AgentRecord {
 	cwd: string;
 	access: Access;
 	askUser: boolean;
+	/** Commands that its bash refuses, beside git push to main and sudo, such as `npm publish`. */
+	denyCommands?: string[];
 	model?: string;
 	thinking?: string;
 	worktree?: WorktreeInfo;

@@ -29,7 +29,7 @@ The parent gets four tools. A subagent gets only `ask_parent`, so subagents do n
 
 | Tool | What it does |
 |---|---|
-| `subagent` | Start a subagent in a background tab. `task`, `label`, `cwd`, `worktree`, `access` (`write`, `inspect`, `read`), `model`, `thinking`, `askUser`, `wait`. |
+| `subagent` | Start a subagent in a background tab. `task`, `label`, `cwd`, `worktree`, `access` (`write`, `inspect`, `read`), `model`, `thinking`, `askUser`, `denyCommands`, `wait`. |
 | `subagent_send` | Send a `followUp` (default) or a `steer` to a subagent. An idle subagent starts at once. A closed subagent opens its session again in a new tab. `wait: true` returns its next report. |
 | `subagent_queue` | `list` the subagent's queue (the user's rows, the parent's, and messages not yet delivered), or `remove`, `edit`, or `move` one item. |
 | `subagent_control` | `list` subagents, `wait` for the next report, `interrupt` a turn (Escape), or `close` a subagent. Close removes a clean worktree. |
@@ -58,6 +58,7 @@ parent Pi                                   subagent Pi (Rex tab)
 - **The user goes first.** A queue change fails while the user edits that queue in the subagent's tab.
 - A message that Pi already took cannot change.
 - `access: inspect` removes `edit` and `write`; `access: read` allows only `read`, `grep`, `find`, `ls`, and `ask_parent`, without MCP. These are tool limits, not a sandbox.
+- A subagent's bash refuses `git push` to main or master, `sudo`, and the parent's `denyCommands` (such as `npm publish`). It also checks `bash -c`, chains such as `a && b`, and bash calls from codemode. This guard is ported from Smith. It stops mistakes, not a determined script.
 - A subagent cannot ask the user unless the parent sets `askUser: true`.
 - In Rex, the parent's inbox belongs to its terminal block, not its Pi session. After `/new` in that tab, its subagents still report there. When you `/resume` a conversation in another tab, the subagents it started, and their waiting reports, move to that tab. Outside Rex, the inbox is the session ID.
 

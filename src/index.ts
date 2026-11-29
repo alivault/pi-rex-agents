@@ -16,13 +16,14 @@
 import { watch, type FSWatcher } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { isToolCallEventType, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { bashGuard, guardSummary } from "./guard.ts";
 import { Type } from "typebox";
 import { buildChildArgv, ENV_AGENT_ID } from "./launch.ts";
 import { classifyTurnEnd, clip, lastAnswer, questionText, runReport, subagentPrompt } from "./messages.ts";
 import { CHANGED_CHANNEL, createQueueClient, DELIVERED_CHANNEL, isDeliveredEvent, isSnapshot, READY_CHANNEL } from "./queue-client.ts";
 import { InboxReceiver, type DeliveryOutcome } from "./receiver.ts";
-import { closeBlock, focusBlock, interrupt, openTab, screenTail } from "./rex.ts";
+import { closeBlock, focusBlock, interrupt, openTab, run, screenTail } from "./rex.ts";
 import {
 	adoptChildren,
 	agentPaths,
@@ -273,8 +274,20 @@ export default function piRexAgents(pi: ExtensionAPI): void {
 				label: child.label,
 				askUser: child.askUser,
 				...(child.worktree ? { worktree: child.worktree.path } : {}),
+				limits: guardSummary(child.denyCommands),
 			})}`,
 		};
+	});
+
+	// The bash guard (as in Smith). It also sees bash calls from codemode scripts.
+	pi.on("tool_call", async (event, context) => {
+		if (!child || !isToolCallEventType("bash", event)) return;
+		const reason = await bashGuard(event.input.command, {
+			cwd: context.cwd,
+			...(child.denyCommands ? { denyCommands: child.denyCommands } : {}),
+			currentBranch: async (dir) => (await run("git", ["-C", dir, "branch", "--show-current"]).catch(() => "")).trim() || undefined,
+		});
+		if (reason) return { block: true, reason: `${reason}. Ask the parent with ask_parent if you need it.` };
 	});
 
 	pi.on("agent_start", async (_event, context) => {
@@ -424,6 +437,11 @@ export default function piRexAgents(pi: ExtensionAPI): void {
 			model: Type.Optional(Type.String({ description: "Model, such as anthropic/claude-sonnet-4-5. Default: yours." })),
 			thinking: Type.Optional(Type.String({ description: "Thinking level. Default: yours." })),
 			askUser: Type.Optional(Type.Boolean({ description: "Let it ask the user with ask_user. Default: false; it asks you." })),
+			denyCommands: Type.Optional(
+				Type.Array(Type.String(), {
+					description: "Commands its bash refuses, such as npm publish. git push to main and sudo are always refused.",
+				}),
+			),
 			wait: Type.Optional(Type.Boolean()),
 			timeoutSeconds: Type.Optional(Type.Number()),
 		}),
@@ -448,6 +466,7 @@ export default function piRexAgents(pi: ExtensionAPI): void {
 				cwd,
 				access: params.access ?? "write",
 				askUser: params.askUser ?? false,
+				...(params.denyCommands?.length ? { denyCommands: params.denyCommands } : {}),
 				...(params.model ? { model: params.model } : context.model ? { model: `${context.model.provider}/${context.model.id}` } : {}),
 				thinking: params.thinking ?? pi.getThinkingLevel(),
 				rex: null,

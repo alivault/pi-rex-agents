@@ -50,7 +50,7 @@ export function questionText(text: string): string {
 	return text.replace(/^(?:[*_#>\s]*)question\b[*_:\s]*/i, "").trim() || text.trim();
 }
 
-export function subagentPrompt(input: { label: string; askUser: boolean; worktree?: string }): string {
+export function subagentPrompt(input: { label: string; askUser: boolean; worktree?: string; limits?: string }): string {
 	const lines = [
 		"<subagent>",
 		`You are the subagent "${input.label}". A parent agent gave you your task.`,
@@ -62,6 +62,7 @@ export function subagentPrompt(input: { label: string; askUser: boolean; worktre
 			: "- Do not ask the user. Ask the parent instead.",
 	];
 	if (input.worktree) lines.push(`- You work in your own git worktree: ${input.worktree}. Commit your work there.`);
+	if (input.limits) lines.push(`- ${input.limits} Do not try to get around this; ask the parent when you need it.`);
 	lines.push("</subagent>");
 	return lines.join("\n");
 }
