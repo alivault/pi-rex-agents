@@ -59,7 +59,7 @@ parent Pi                                   subagent Pi (Rex tab)
 - A message that Pi already took cannot change.
 - `access: inspect` removes `edit` and `write`; `access: read` allows only `read`, `grep`, `find`, `ls`, and `ask_parent`, without MCP. These are tool limits, not a sandbox.
 - A subagent cannot ask the user unless the parent sets `askUser: true`.
-- The parent's inbox is its Pi session ID. After `/new`, reports from older subagents wait for that session.
+- In Rex, the parent's inbox belongs to its terminal block, not its Pi session. After `/new` in that tab, its subagents still report there. When you `/resume` a conversation in another tab, the subagents it started, and their waiting reports, move to that tab. Outside Rex, the inbox is the session ID.
 
 ## Configuration
 

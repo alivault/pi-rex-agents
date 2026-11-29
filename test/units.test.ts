@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { accessArgs, buildChildArgv } from "../src/launch.ts";
 import { classifyTurnEnd, deliveredText, lastAnswer, laneFor, questionText, runReport } from "../src/messages.ts";
-import { findChild, isRunning, newId, writeRecord, type AgentRecord } from "../src/store.ts";
+import { adoptChildren, findChild, isRunning, listInbox, newId, parentAgentId, readRecord, sendToInbox, writeRecord, type AgentRecord } from "../src/store.ts";
 
 beforeEach(async () => {
 	process.env.PI_REX_AGENTS_DIR = await mkdtemp(join(tmpdir(), "rex-agents-"));
@@ -93,4 +93,29 @@ test("a run report holds the last answer to each prompt of the run", () => {
 	assert.equal(runReport(branch, 2), "slept\n\n---\n\nX");
 	assert.equal(lastAnswer(branch), "X");
 	assert.equal(lastAnswer([...branch, user("next")]), "");
+});
+
+test("a parent in Rex keeps one agent ID for its block", () => {
+	assert.equal(parentAgentId("block:01a2-xyz", "s1"), "block-01a2-xyz");
+	assert.equal(parentAgentId("block:01a2-xyz", "s2"), "block-01a2-xyz");
+	assert.equal(parentAgentId(undefined, "s1"), "s1");
+});
+
+test("resuming a conversation in another block adopts its children and their reports", async () => {
+	const mine = record({ label: "mine", parentId: "block-old", parentSessionId: "conv-a" });
+	const other = record({ label: "other", parentId: "block-old", parentSessionId: "conv-b" });
+	await writeRecord(mine);
+	await writeRecord(other);
+	const report = { version: 1 as const, id: newId(), from: mine.id, fromLabel: "mine", to: "block-old", kind: "done" as const, text: "ok", createdAt: Date.now() };
+	const unrelated = { ...report, id: newId(), from: other.id, fromLabel: "other" };
+	await sendToInbox(report);
+	await sendToInbox(unrelated);
+
+	const adopted = await adoptChildren("conv-a", "block-new");
+	assert.deepEqual(adopted.map((r) => r.label), ["mine"]);
+	assert.equal((await readRecord(mine.id))?.parentId, "block-new");
+	assert.equal((await readRecord(other.id))?.parentId, "block-old");
+	assert.deepEqual((await listInbox("block-new")).map((m) => [m.id, m.to]), [[report.id, "block-new"]]);
+	assert.deepEqual((await listInbox("block-old")).map((m) => m.id), [unrelated.id]);
+	assert.deepEqual(await adoptChildren("conv-a", "block-new"), []);
 });

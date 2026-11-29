@@ -38,8 +38,10 @@ export interface AgentRecord {
 	version: 1;
 	id: string;
 	label: string;
-	/** The agent ID of the parent: its Pi session ID. */
+	/** The agent ID of the parent. See `parentAgentId`. */
 	parentId: string;
+	/** The parent's Pi session when it started this agent. */
+	parentSessionId?: string;
 	cwd: string;
 	access: Access;
 	askUser: boolean;
@@ -236,6 +238,41 @@ export async function findChild(parentId: string, name: string): Promise<AgentRe
 		children.findLast((child) => child.label === wanted) ??
 		children.find((child) => child.id.startsWith(wanted))
 	);
+}
+
+/**
+ * The agent ID of a parent Pi. In Rex it names the terminal block, so it stays
+ * the same after `/new`, `/resume`, and a restart of Pi in that block.
+ * Outside Rex it is the session ID.
+ */
+export function parentAgentId(rexBlock: string | undefined, sessionId: string): string {
+	const block = rexBlock?.trim();
+	if (!block) return sessionId;
+	return block.replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 80);
+}
+
+/**
+ * Move the children that `sessionId` started to `parentId`, with the reports
+ * that wait for them in the old parent's inbox. This happens when the user
+ * resumes a conversation in another terminal block.
+ */
+export async function adoptChildren(sessionId: string, parentId: string): Promise<AgentRecord[]> {
+	const adopted: AgentRecord[] = [];
+	for (const record of await listRecords()) {
+		if (record.parentSessionId !== sessionId || record.parentId === parentId) continue;
+		const oldParent = record.parentId;
+		const updated = await updateRecord(record.id, (current) => {
+			current.parentId = parentId;
+		});
+		if (!updated) continue;
+		for (const message of await listInbox(oldParent)) {
+			if (message.from !== record.id) continue;
+			await sendToInbox({ ...message, to: parentId });
+			await removeFromInbox(oldParent, message.id);
+		}
+		adopted.push(updated);
+	}
+	return adopted;
 }
 
 export function pidAlive(pid: number | null): boolean {

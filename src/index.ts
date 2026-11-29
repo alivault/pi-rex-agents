@@ -24,6 +24,7 @@ import { CHANGED_CHANNEL, createQueueClient, DELIVERED_CHANNEL, isDeliveredEvent
 import { InboxReceiver, type DeliveryOutcome } from "./receiver.ts";
 import { closeBlock, focusBlock, interrupt, openTab, screenTail } from "./rex.ts";
 import {
+	adoptChildren,
 	agentPaths,
 	childrenOf,
 	ensureAgentDirs,
@@ -32,6 +33,7 @@ import {
 	listInbox,
 	listRecords,
 	newId,
+	parentAgentId,
 	readQueueMirror,
 	readRecord,
 	removeFromInbox,
@@ -234,7 +236,12 @@ export default function piRexAgents(pi: ExtensionAPI): void {
 				})) ?? child;
 			selfId = child.id;
 		} else {
-			selfId = context.sessionManager.getSessionId();
+			const sessionId = context.sessionManager.getSessionId();
+			selfId = parentAgentId(process.env.REX_BLOCK, sessionId);
+			const adopted = await adoptChildren(sessionId, selfId);
+			if (adopted.length > 0) {
+				context.ui.notify(`Subagents of this conversation now report here: ${adopted.map((record) => record.label).join(", ")}`, "info");
+			}
 		}
 		await startWatching();
 		await refreshStatus();
@@ -437,6 +444,7 @@ export default function piRexAgents(pi: ExtensionAPI): void {
 				id,
 				label,
 				parentId,
+				parentSessionId: context.sessionManager.getSessionId(),
 				cwd,
 				access: params.access ?? "write",
 				askUser: params.askUser ?? false,
