@@ -1,4 +1,4 @@
-// Ported from Smith (apps/smith/server/test/subagents.test.ts).
+// Ported from Smith (apps/smith/server/test/subagents.test.ts), relicensed here under MIT by its author.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bashGuard, guardSummary } from "../src/guard.ts";

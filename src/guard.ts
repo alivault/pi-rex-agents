@@ -1,5 +1,7 @@
 /**
- * The bash guard of subagents, ported from Smith (`core/profiles.ts`).
+ * The bash guard of subagents, ported from Smith (`core/profiles.ts`,
+ * https://github.com/alivault/smith). Smith is AGPL-3.0; its author
+ * relicenses this code here under the MIT licence of this package.
  *
  * It refuses `git push` to main or master, `sudo`, and the commands that the
  * parent denies (each one a command with its first words, for example

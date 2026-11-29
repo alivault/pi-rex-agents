@@ -5,6 +5,21 @@
   "description": "Subagents for Pi in Rex tabs that talk both ways: the parent steers, queues follow-ups, and edits a subagent's queue; a subagent asks its parent questions.",
   "type": "module",
   "license": "MIT",
+  "author": "Ali Abbas",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alivault/pi-rex-agents.git"
+  },
+  "homepage": "https://github.com/alivault/pi-rex-agents#readme",
+  "bugs": "https://github.com/alivault/pi-rex-agents/issues",
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
   "keywords": [
     "pi-package",
     "pi-extension",
